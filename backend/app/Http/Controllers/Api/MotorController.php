@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Motor;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Database\QueryException;
+use Illuminate\Validation\ValidationException;
 
 class MotorController extends Controller
 {
@@ -24,15 +27,42 @@ class MotorController extends Controller
     // Menambahkan motor baru
     public function store(Request $request)
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'brand' => 'required|string|max:100',
-            'plate_number' => 'required|string|max:20|unique:motors,plate_number',
-            'price_per_day' => 'required|integer|min:1',
-            'status' => 'sometimes|in:available,rented',
-        ]);
+        try {
+            $validated = $request->validate([
+                'name' => 'required|string|max:255',
+                'brand' => 'required|string|max:100',
+                'plate_number' => 'required|string|max:20|unique:motors,plate_number',
+                'price_per_day' => 'required|integer|min:1',
+                'status' => 'sometimes|in:available,rented',
+            ]);
+        } catch (ValidationException $e) {
+            Log::warning('Validasi penyimpanan motor gagal', [
+                'actor' => 'authenticated_user',
+                'action' => 'create_motor',
+                'reason' => 'validation_failed',
+            ]);
 
-        $motor = Motor::create($validated);
+            throw $e;
+        }
+
+        try {
+            $motor = Motor::create($validated);
+        } catch (QueryException $e) {
+            Log::error('Penyimpanan motor gagal', [
+                'actor' => 'authenticated_user',
+                'action' => 'create_motor',
+                'reason' => 'database_write_failed',
+                'exception' => class_basename($e),
+            ]);
+
+            throw $e;
+        }
+
+        Log::info('Motor berhasil disimpan', [
+            'actor' => 'authenticated_user',
+            'action' => 'create_motor',
+            'reason' => 'motor_created_successfully',
+        ]);
 
         return response()->json([
             'message' => 'Motor berhasil ditambahkan',
