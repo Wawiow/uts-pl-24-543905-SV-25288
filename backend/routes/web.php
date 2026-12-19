@@ -5,8 +5,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use Illuminate\Session\Middleware\StartSession;
-use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 Route::get('/', function () {
     return view('welcome');
@@ -60,7 +58,4 @@ Route::get('/health', function () {
         'status' => $healthy ? 'healthy' : 'unhealthy',
         'checks' => $checks,
     ], $healthy ? 200 : 503);
-})->withoutMiddleware([
-    StartSession::class,
-    ShareErrorsFromSession::class,
-]);
+});
