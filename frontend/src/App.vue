@@ -7,10 +7,12 @@ const password = ref('');
 const loading = ref(false);
 const errorMessage = ref('');
 const successMessage = ref('');
+
 const user = ref(JSON.parse(localStorage.getItem('user') || 'null'));
 
 const motors = ref([]);
-const loadingMotors = ref(false);
+const rentalRequests = ref([]);
+const loadingData = ref(false);
 const editingId = ref(null);
 
 const form = ref({
@@ -20,6 +22,23 @@ const form = ref({
     price_per_day: '',
     status: 'available',
 });
+
+function today() {
+    const date = new Date();
+    return [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, '0'),
+        String(date.getDate()).padStart(2, '0'),
+    ].join('-');
+}
+
+const rentalForm = ref({
+    motor_id: '',
+    start_date: today(),
+    end_date: today(),
+});
+
+const isAdmin = () => user.value?.role === 'admin';
 
 async function login() {
     loading.value = true;
@@ -37,8 +56,9 @@ async function login() {
 
         user.value = response.data.user;
         password.value = '';
+
         successMessage.value = 'Login berhasil!';
-        await loadMotors();
+        await loadDashboard();
     } catch (error) {
         errorMessage.value =
             error.response?.data?.message ||
@@ -48,9 +68,18 @@ async function login() {
     }
 }
 
+async function loadDashboard() {
+    await loadMotors();
+
+    if (isAdmin()) {
+        await loadRentalRequests();
+    } else {
+        await loadMyRequests();
+    }
+}
+
 async function loadMotors() {
-    loadingMotors.value = true;
-    errorMessage.value = '';
+    loadingData.value = true;
 
     try {
         const response = await api.get('/motors');
@@ -60,12 +89,35 @@ async function loadMotors() {
             error.response?.data?.message ||
             'Gagal mengambil data motor.';
     } finally {
-        loadingMotors.value = false;
+        loadingData.value = false;
+    }
+}
+
+async function loadMyRequests() {
+    try {
+        const response = await api.get('/rental-requests');
+        rentalRequests.value = response.data.data;
+    } catch (error) {
+        errorMessage.value =
+            error.response?.data?.message ||
+            'Gagal mengambil pengajuan sewa.';
+    }
+}
+
+async function loadRentalRequests() {
+    try {
+        const response = await api.get('/admin/rental-requests');
+        rentalRequests.value = response.data.data;
+    } catch (error) {
+        errorMessage.value =
+            error.response?.data?.message ||
+            'Gagal mengambil seluruh pengajuan.';
     }
 }
 
 function resetForm() {
     editingId.value = null;
+
     form.value = {
         name: '',
         brand: '',
@@ -77,6 +129,7 @@ function resetForm() {
 
 function editMotor(motor) {
     editingId.value = motor.id;
+
     form.value = {
         name: motor.name,
         brand: motor.brand,
@@ -84,8 +137,6 @@ function editMotor(motor) {
         price_per_day: motor.price_per_day,
         status: motor.status,
     };
-    errorMessage.value = '';
-    successMessage.value = '';
 }
 
 async function saveMotor() {
@@ -110,8 +161,9 @@ async function saveMotor() {
         await loadMotors();
     } catch (error) {
         if (error.response?.status === 422) {
-            const errors = error.response.data.errors || {};
-            errorMessage.value = Object.values(errors).flat().join(' ');
+            errorMessage.value = Object.values(
+                error.response.data.errors || {}
+            ).flat().join(' ');
         } else {
             errorMessage.value =
                 error.response?.data?.message ||
@@ -125,25 +177,108 @@ async function deleteMotor(motor) {
         return;
     }
 
-    errorMessage.value = '';
-    successMessage.value = '';
-
     try {
         await api.delete(`/motors/${motor.id}`);
-        successMessage.value = 'Data motor berhasil dihapus.';
+
+        successMessage.value = 'Motor berhasil dihapus.';
         await loadMotors();
     } catch (error) {
         errorMessage.value =
             error.response?.data?.message ||
-            'Gagal menghapus data motor.';
+            'Gagal menghapus motor.';
     }
+}
+
+async function submitRentalRequest() {
+    errorMessage.value = '';
+    successMessage.value = '';
+
+    try {
+        await api.post('/rental-requests', {
+            motor_id: Number(rentalForm.value.motor_id),
+            start_date: rentalForm.value.start_date,
+            end_date: rentalForm.value.end_date,
+        });
+
+        successMessage.value = 'Pengajuan sewa berhasil dikirim!';
+
+        rentalForm.value = {
+            motor_id: '',
+            start_date: today(),
+            end_date: today(),
+        };
+
+        await loadMyRequests();
+    } catch (error) {
+        if (error.response?.status === 422) {
+            errorMessage.value = Object.values(
+                error.response.data.errors || {}
+            ).flat().join(' ');
+        } else {
+            errorMessage.value =
+                error.response?.data?.message ||
+                'Gagal mengirim pengajuan sewa.';
+        }
+    }
+}
+
+async function processRequest(requestId, action) {
+    const actionText = action === 'approve' ? 'menyetujui' : 'menolak';
+
+    if (!confirm(`Yakin ingin ${actionText} pengajuan ini?`)) {
+        return;
+    }
+
+    errorMessage.value = '';
+    successMessage.value = '';
+
+    try {
+        const response = await api.patch(
+            `/admin/rental-requests/${requestId}/${action}`
+        );
+
+        successMessage.value = response.data.message;
+
+        await loadRentalRequests();
+        await loadMotors();
+    } catch (error) {
+        if (error.response?.status === 422) {
+            errorMessage.value = Object.values(
+                error.response.data.errors || {}
+            ).flat().join(' ');
+        } else {
+            errorMessage.value =
+                error.response?.data?.message ||
+                'Gagal memproses pengajuan.';
+        }
+    }
+}
+
+function formatPrice(price) {
+    return Number(price).toLocaleString('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        maximumFractionDigits: 0,
+    });
+}
+
+function formatStatus(status) {
+    const statuses = {
+        pending: 'Menunggu',
+        approved: 'Disetujui',
+        rejected: 'Ditolak',
+        available: 'Tersedia',
+        rented: 'Disewa',
+    };
+
+    return statuses[status] || status;
 }
 
 async function logout() {
     try {
         await api.post('/logout');
     } catch (error) {
-        // Hapus sesi lokal jika request logout gagal.
+        // Sesi lokal tetap dihapus jika request gagal.
     }
 
     localStorage.removeItem('token');
@@ -151,16 +286,19 @@ async function logout() {
 
     user.value = null;
     motors.value = [];
+    rentalRequests.value = [];
+
     resetForm();
+
     email.value = '';
     password.value = '';
-    successMessage.value = '';
     errorMessage.value = '';
+    successMessage.value = '';
 }
 
 onMounted(() => {
     if (user.value && localStorage.getItem('token')) {
-        loadMotors();
+        loadDashboard();
     } else {
         user.value = null;
     }
@@ -169,23 +307,22 @@ onMounted(() => {
 
 <template>
     <main class="container">
+        <!-- LOGIN -->
         <section v-if="!user" class="login-card">
             <h1>Rental Motor</h1>
             <p class="subtitle">Silakan login untuk melanjutkan</p>
 
             <form @submit.prevent="login">
-                <label for="email">Email</label>
+                <label>Email</label>
                 <input
-                    id="email"
                     v-model="email"
                     type="email"
                     autocomplete="username"
                     required
                 />
 
-                <label for="password">Password</label>
+                <label>Password</label>
                 <input
-                    id="password"
                     v-model="password"
                     type="password"
                     autocomplete="current-password"
@@ -200,83 +337,312 @@ onMounted(() => {
             </form>
         </section>
 
+        <!-- DASHBOARD -->
         <section v-else class="dashboard">
             <header class="topbar">
                 <div>
                     <h1>Rental Motor</h1>
                     <p>Selamat datang, {{ user.name }}!</p>
+                    <span class="role-label">
+                        {{ isAdmin() ? 'ADMIN' : 'USER' }}
+                    </span>
                 </div>
-                <button class="logout-button" @click="logout">Logout</button>
+
+                <button class="logout-button" @click="logout">
+                    Logout
+                </button>
             </header>
 
-            <p v-if="errorMessage" class="error message">{{ errorMessage }}</p>
+            <p v-if="errorMessage" class="error message">
+                {{ errorMessage }}
+            </p>
+
             <p v-if="successMessage" class="success message">
                 {{ successMessage }}
             </p>
 
-            <div class="content">
-                <section class="card">
-                    <h2>{{ editingId ? 'Edit Motor' : 'Tambah Motor' }}</h2>
+            <!-- DASHBOARD ADMIN -->
+            <template v-if="isAdmin()">
+                <div class="content">
+                    <section class="card">
+                        <h2>
+                            {{ editingId ? 'Edit Motor' : 'Tambah Motor' }}
+                        </h2>
 
-                    <form @submit.prevent="saveMotor">
-                        <label for="name">Nama Motor</label>
-                        <input id="name" v-model="form.name" required />
+                        <form @submit.prevent="saveMotor">
+                            <label>Nama Motor</label>
+                            <input v-model="form.name" required />
 
-                        <label for="brand">Merek</label>
-                        <input id="brand" v-model="form.brand" required />
+                            <label>Merek</label>
+                            <input v-model="form.brand" required />
 
-                        <label for="plate">Nomor Plat</label>
-                        <input
-                            id="plate"
-                            v-model="form.plate_number"
-                            placeholder="Contoh: AD 1234 XYZ"
-                            required
-                        />
+                            <label>Nomor Plat</label>
+                            <input
+                                v-model="form.plate_number"
+                                placeholder="AD 1234 XYZ"
+                                required
+                            />
 
-                        <label for="price">Harga Sewa per Hari (Rp)</label>
-                        <input
-                            id="price"
-                            v-model="form.price_per_day"
-                            type="number"
-                            min="1"
-                            required
-                        />
+                            <label>Harga Sewa per Hari (Rp)</label>
+                            <input
+                                v-model="form.price_per_day"
+                                type="number"
+                                min="1"
+                                required
+                            />
 
-                        <label for="status">Status</label>
-                        <select id="status" v-model="form.status" required>
-                            <option value="available">Tersedia</option>
-                            <option value="rented">Disewa</option>
-                        </select>
+                            <label>Status</label>
+                            <select v-model="form.status">
+                                <option value="available">Tersedia</option>
+                                <option value="rented">Disewa</option>
+                            </select>
 
-                        <button type="submit">
-                            {{ editingId ? 'Simpan Perubahan' : 'Tambah Motor' }}
-                        </button>
+                            <button type="submit">
+                                {{ editingId ? 'Simpan Perubahan' : 'Tambah Motor' }}
+                            </button>
+
+                            <button
+                                v-if="editingId"
+                                type="button"
+                                class="secondary-button"
+                                @click="resetForm"
+                            >
+                                Batal Edit
+                            </button>
+                        </form>
+                    </section>
+
+                    <section class="card">
+                        <h2>Daftar Motor</h2>
 
                         <button
-                            v-if="editingId"
-                            type="button"
-                            class="secondary-button"
-                            @click="resetForm"
+                            class="secondary-button refresh-button"
+                            @click="loadMotors"
                         >
-                            Batal Edit
+                            Muat Ulang
                         </button>
-                    </form>
-                </section>
 
-                <section class="card motor-list">
-                    <h2>Daftar Motor</h2>
+                        <p v-if="loadingData">Memuat data...</p>
+
+                        <div v-else class="table-wrapper">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Motor</th>
+                                        <th>Plat</th>
+                                        <th>Harga/Hari</th>
+                                        <th>Status</th>
+                                        <th>Aksi</th>
+                                    </tr>
+                                </thead>
+
+                                <tbody>
+                                    <tr v-for="motor in motors" :key="motor.id">
+                                        <td>
+                                            <strong>{{ motor.name }}</strong>
+                                            <br />
+                                            <span class="muted">{{ motor.brand }}</span>
+                                        </td>
+                                        <td>{{ motor.plate_number }}</td>
+                                        <td>{{ formatPrice(motor.price_per_day) }}</td>
+                                        <td>{{ formatStatus(motor.status) }}</td>
+                                        <td class="actions">
+                                            <button
+                                                class="edit-button"
+                                                @click="editMotor(motor)"
+                                            >
+                                                Edit
+                                            </button>
+
+                                            <button
+                                                class="delete-button"
+                                                @click="deleteMotor(motor)"
+                                            >
+                                                Hapus
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- PENGAJUAN UNTUK ADMIN -->
+                <section class="card request-section">
+                    <h2>Pengajuan Sewa Masuk</h2>
+
+                    <button
+                        class="secondary-button refresh-button"
+                        @click="loadRentalRequests"
+                    >
+                        Muat Ulang Pengajuan
+                    </button>
+
+                    <p v-if="rentalRequests.length === 0">
+                        Belum ada pengajuan sewa.
+                    </p>
+
+                    <div v-else class="table-wrapper">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Pengguna</th>
+                                    <th>Motor</th>
+                                    <th>Tanggal Sewa</th>
+                                    <th>Status</th>
+                                    <th>Aksi</th>
+                                </tr>
+                            </thead>
+
+                            <tbody>
+                                <tr
+                                    v-for="request in rentalRequests"
+                                    :key="request.id"
+                                >
+                                    <td>
+                                        {{ request.user?.name }}
+                                        <br />
+                                        <span class="muted">
+                                            {{ request.user?.email }}
+                                        </span>
+                                    </td>
+
+                                    <td>{{ request.motor?.name }}</td>
+
+                                    <td>
+                                        {{ request.start_date }} sampai
+                                        {{ request.end_date }}
+                                    </td>
+
+                                    <td>{{ formatStatus(request.status) }}</td>
+
+                                    <td class="actions">
+                                        <template v-if="request.status === 'pending'">
+                                            <button
+                                                class="approve-button"
+                                                @click="processRequest(request.id, 'approve')"
+                                            >
+                                                Setujui
+                                            </button>
+
+                                            <button
+                                                class="delete-button"
+                                                @click="processRequest(request.id, 'reject')"
+                                            >
+                                                Tolak
+                                            </button>
+                                        </template>
+
+                                        <span v-else class="muted">
+                                            Selesai diproses
+                                        </span>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </template>
+
+            <!-- DASHBOARD USER -->
+            <template v-else>
+                <section class="card">
+                    <h2>Motor Tersedia</h2>
 
                     <button
                         class="secondary-button refresh-button"
                         @click="loadMotors"
-                        :disabled="loadingMotors"
                     >
-                        {{ loadingMotors ? 'Memuat...' : 'Muat Ulang' }}
+                        Muat Ulang
                     </button>
 
-                    <p v-if="loadingMotors">Memuat data motor...</p>
-                    <p v-else-if="motors.length === 0">
-                        Belum ada data motor.
+                    <p v-if="loadingData">Memuat data motor...</p>
+
+                    <div v-else class="table-wrapper">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Motor</th>
+                                    <th>Nomor Plat</th>
+                                    <th>Harga/Hari</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+
+                            <tbody>
+                                <tr
+                                    v-for="motor in motors.filter(item => item.status === 'available')"
+                                    :key="motor.id"
+                                >
+                                    <td>
+                                        <strong>{{ motor.name }}</strong>
+                                        <br />
+                                        <span class="muted">{{ motor.brand }}</span>
+                                    </td>
+                                    <td>{{ motor.plate_number }}</td>
+                                    <td>{{ formatPrice(motor.price_per_day) }}</td>
+                                    <td>Tersedia</td>
+                                </tr>
+                            </tbody>
+                        </table>
+
+                        <p v-if="motors.filter(item => item.status === 'available').length === 0">
+                            Belum ada motor yang tersedia.
+                        </p>
+                    </div>
+                </section>
+
+                <section class="card request-section">
+                    <h2>Ajukan Sewa Motor</h2>
+
+                    <form @submit.prevent="submitRentalRequest">
+                        <label>Pilih Motor</label>
+                        <select v-model="rentalForm.motor_id" required>
+                            <option value="">-- Pilih Motor --</option>
+                            <option
+                                v-for="motor in motors.filter(item => item.status === 'available')"
+                                :key="motor.id"
+                                :value="motor.id"
+                            >
+                                {{ motor.name }} - {{ formatPrice(motor.price_per_day) }}
+                            </option>
+                        </select>
+
+                        <label>Tanggal Mulai</label>
+                        <input
+                            v-model="rentalForm.start_date"
+                            type="date"
+                            :min="today()"
+                            required
+                        />
+
+                        <label>Tanggal Selesai</label>
+                        <input
+                            v-model="rentalForm.end_date"
+                            type="date"
+                            :min="rentalForm.start_date || today()"
+                            required
+                        />
+
+                        <button type="submit">
+                            Kirim Pengajuan
+                        </button>
+                    </form>
+                </section>
+
+                <section class="card request-section">
+                    <h2>Pengajuan Saya</h2>
+
+                    <button
+                        class="secondary-button refresh-button"
+                        @click="loadMyRequests"
+                    >
+                        Muat Ulang
+                    </button>
+
+                    <p v-if="rentalRequests.length === 0">
+                        Anda belum memiliki pengajuan sewa.
                     </p>
 
                     <div v-else class="table-wrapper">
@@ -284,53 +650,27 @@ onMounted(() => {
                             <thead>
                                 <tr>
                                     <th>Motor</th>
-                                    <th>Plat</th>
-                                    <th>Harga/Hari</th>
+                                    <th>Tanggal Mulai</th>
+                                    <th>Tanggal Selesai</th>
                                     <th>Status</th>
-                                    <th>Aksi</th>
                                 </tr>
                             </thead>
+
                             <tbody>
-                                <tr v-for="motor in motors" :key="motor.id">
-                                    <td>
-                                        <strong>{{ motor.name }}</strong>
-                                        <br />
-                                        <span class="muted">{{ motor.brand }}</span>
-                                    </td>
-                                    <td>{{ motor.plate_number }}</td>
-                                    <td>
-                                        {{
-                                            Number(motor.price_per_day)
-                                                .toLocaleString('id-ID', {
-                                                    style: 'currency',
-                                                    currency: 'IDR',
-                                                    maximumFractionDigits: 0
-                                                })
-                                        }}
-                                    </td>
-                                    <td>
-                                        {{ motor.status === 'available' ? 'Tersedia' : 'Disewa' }}
-                                    </td>
-                                    <td class="actions">
-                                        <button
-                                            class="edit-button"
-                                            @click="editMotor(motor)"
-                                        >
-                                            Edit
-                                        </button>
-                                        <button
-                                            class="delete-button"
-                                            @click="deleteMotor(motor)"
-                                        >
-                                            Hapus
-                                        </button>
-                                    </td>
+                                <tr
+                                    v-for="request in rentalRequests"
+                                    :key="request.id"
+                                >
+                                    <td>{{ request.motor?.name }}</td>
+                                    <td>{{ request.start_date }}</td>
+                                    <td>{{ request.end_date }}</td>
+                                    <td>{{ formatStatus(request.status) }}</td>
                                 </tr>
                             </tbody>
                         </table>
                     </div>
                 </section>
-            </div>
+            </template>
         </section>
     </main>
 </template>
@@ -366,11 +706,6 @@ select {
     background: white;
     border-radius: 12px;
     box-shadow: 0 4px 16px #00000012;
-}
-
-h1,
-h2 {
-    margin-top: 0;
 }
 
 .login-card h1 {
@@ -438,8 +773,18 @@ button:disabled {
 }
 
 .topbar p {
-    margin: 0;
+    margin: 0 0 8px;
     color: #6b7280;
+}
+
+.role-label {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 20px;
+    background: #dbeafe;
+    color: #1d4ed8;
+    font-size: 12px;
+    font-weight: bold;
 }
 
 .logout-button {
@@ -455,6 +800,7 @@ button:disabled {
 
 .card {
     min-width: 0;
+    margin-bottom: 24px;
     padding: 24px;
     background: white;
     border-radius: 12px;
@@ -512,6 +858,10 @@ th {
     background: #dc2626;
 }
 
+.approve-button {
+    background: #15803d;
+}
+
 .error {
     color: #dc2626;
 }
@@ -522,6 +872,10 @@ th {
 
 .message {
     margin: 12px 0;
+}
+
+.request-section {
+    margin-top: 24px;
 }
 
 @media (max-width: 900px) {

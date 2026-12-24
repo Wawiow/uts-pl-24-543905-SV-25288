@@ -1,33 +1,32 @@
 openapi: 3.0.3
 info:
   title: Rental Motor API - Pengajuan Sewa
-  version: 1.0.0
-  description: API untuk membuat dan melihat pengajuan sewa motor.
+  version: 1.1.0
+  description: API pengajuan sewa motor dengan hak akses admin dan user.
 
 servers:
   - url: http://localhost:8000/api
 
-security:
-  - bearerAuth: []
-
 paths:
   /rental-requests:
     get:
-      summary: Melihat pengajuan sewa milik pengguna
+      summary: Melihat pengajuan milik user yang login
+      security:
+        - bearerAuth: []
       responses:
         "200":
           description: Daftar pengajuan berhasil diambil.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/RentalRequest"
+                $ref: "#/components/schemas/RequestListResponse"
         "401":
           description: Pengguna belum login.
 
     post:
       summary: Membuat pengajuan sewa motor
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -56,17 +55,90 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  message:
-                    type: string
-                    example: Pengajuan sewa berhasil dibuat.
-                  data:
-                    $ref: "#/components/schemas/RentalRequest"
+                $ref: "#/components/schemas/RequestResponse"
         "401":
           description: Pengguna belum login.
         "422":
-          description: Data tidak valid, motor tidak tersedia, atau batas pengajuan pending telah tercapai.
+          description: Validasi gagal, motor tidak tersedia, atau batas pengajuan pending tercapai.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+
+  /admin/rental-requests:
+    get:
+      summary: Melihat seluruh pengajuan sewa
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Seluruh pengajuan berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestListResponse"
+        "401":
+          description: Pengguna belum login.
+        "403":
+          description: Akses hanya untuk admin.
+
+  /admin/rental-requests/{rentalRequest}/approve:
+    patch:
+      summary: Menyetujui pengajuan sewa
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: rentalRequest
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Pengajuan disetujui dan motor berubah menjadi rented.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestResponse"
+        "401":
+          description: Pengguna belum login.
+        "403":
+          description: Akses hanya untuk admin.
+        "404":
+          description: Pengajuan tidak ditemukan.
+        "422":
+          description: Pengajuan bukan pending atau motor tidak tersedia.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+
+  /admin/rental-requests/{rentalRequest}/reject:
+    patch:
+      summary: Menolak pengajuan sewa
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: rentalRequest
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Pengajuan berhasil ditolak dan status motor tidak berubah.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestResponse"
+        "401":
+          description: Pengguna belum login.
+        "403":
+          description: Akses hanya untuk admin.
+        "404":
+          description: Pengajuan tidak ditemukan.
+        "422":
+          description: Pengajuan bukan pending.
           content:
             application/json:
               schema:
@@ -105,6 +177,51 @@ components:
             - approved
             - rejected
           example: pending
+        motor:
+          type: object
+          description: Informasi motor yang diajukan.
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            brand:
+              type: string
+            plate_number:
+              type: string
+            status:
+              type: string
+              enum:
+                - available
+                - rented
+        user:
+          type: object
+          description: Informasi pemilik pengajuan, tersedia pada respons admin.
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            email:
+              type: string
+
+    RequestResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/RentalRequest"
+
+    RequestListResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/RentalRequest"
 
     ValidationError:
       type: object

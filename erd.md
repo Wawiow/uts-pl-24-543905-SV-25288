@@ -8,6 +8,7 @@
 | name | VARCHAR | Not Null |
 | email | VARCHAR | Unique, Not Null |
 | password | VARCHAR | Not Null |
+| role | ENUM | admin, user; default user |
 
 ### Tabel motors
 | Kolom | Tipe | Aturan |
@@ -35,14 +36,26 @@
 - Satu user dapat memiliki banyak rental_requests (1:N).
 - Satu motor dapat memiliki banyak rental_requests (1:N).
 - Setiap rental_request dimiliki oleh satu user dan satu motor.
+- Kolom role pada users membedakan hak akses admin dan user.
 
 ### Aturan database
-- user_id memiliki foreign key ke users.id.
-- motor_id memiliki foreign key ke motors.id.
-- Foreign key menggunakan restrict on delete agar data user atau motor yang memiliki pengajuan tidak terhapus.
+- users.email dan motors.plate_number bersifat unik.
+- rental_requests.user_id memiliki foreign key ke users.id.
+- rental_requests.motor_id memiliki foreign key ke motors.id.
+- Foreign key menggunakan aturan penghapusan sesuai migration database.
+- Indeks gabungan dibuat pada kolom user_id dan status.
+- Foreign key user_id dan motor_id menggunakan restrictOnDelete().
 - Kolom user_id, motor_id, start_date, end_date, dan status wajib diisi.
+- Role dibatasi menjadi admin atau user, dengan nilai default user.
+- Status motor dibatasi menjadi available atau rented.
 - Status pengajuan dibatasi menjadi pending, approved, atau rejected.
-- Indeks dibuat pada user_id dan status untuk membantu pencarian pengajuan berdasarkan pengguna dan status.
 
 ### Aturan bisnis aplikasi
-Setiap pengguna hanya boleh memiliki maksimal 3 pengajuan dengan status pending. Aturan ini diperiksa pada backend karena melibatkan penghitungan beberapa baris data, bukan sekadar constraint satu kolom.
+- Setiap user hanya boleh memiliki maksimal 3 pengajuan berstatus pending.
+- Pengajuan hanya dapat dibuat apabila motor berstatus available.
+- Pengajuan baru tidak langsung mengubah status motor.
+- Persetujuan admin mengubah status pengajuan menjadi approved dan motor menjadi rented.
+- Penolakan admin mengubah status pengajuan menjadi rejected tanpa mengubah status motor.
+- Pengajuan hanya dapat diproses apabila statusnya masih pending.
+- User hanya dapat melihat pengajuan miliknya, sedangkan admin dapat melihat seluruh pengajuan.
+- Aturan yang melibatkan beberapa baris data dan perubahan status dijalankan melalui backend menggunakan transaksi database.

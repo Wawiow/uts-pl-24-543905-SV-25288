@@ -31,13 +31,11 @@ class RentalRequestApiTest extends TestCase
 
         $this->actingAs($user, 'sanctum');
 
-        // Tiga pengajuan pertama harus berhasil.
         for ($i = 1; $i <= 3; $i++) {
             $this->postJson('/api/rental-requests', $payload)
                 ->assertCreated();
         }
 
-        // Pengajuan keempat harus ditolak.
         $this->postJson('/api/rental-requests', $payload)
             ->assertUnprocessable();
     }

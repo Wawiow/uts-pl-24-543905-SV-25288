@@ -11,9 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 class RentalRequestController extends Controller
 {
-    /**
-     * Menampilkan pengajuan sewa milik pengguna yang sedang login.
-     */
+    // User melihat pengajuan miliknya sendiri
     public function index(Request $request): JsonResponse
     {
         $rentalRequests = RentalRequest::with('motor')
@@ -27,9 +25,7 @@ class RentalRequestController extends Controller
         ], 200);
     }
 
-    /**
-     * Membuat pengajuan sewa motor baru.
-     */
+    // User membuat pengajuan sewa
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -55,7 +51,9 @@ class RentalRequestController extends Controller
 
             if ($pendingCount >= 3) {
                 throw ValidationException::withMessages([
-                    'rental_request' => ['Maksimal hanya 3 pengajuan sewa berstatus pending.'],
+                    'rental_request' => [
+                        'Maksimal hanya 3 pengajuan sewa berstatus pending.',
+                    ],
                 ]);
             }
 
@@ -72,5 +70,87 @@ class RentalRequestController extends Controller
             'message' => 'Pengajuan sewa berhasil dibuat.',
             'data' => $rentalRequest->load('motor'),
         ], 201);
+    }
+
+    // Admin melihat seluruh pengajuan dari semua user
+    public function adminIndex(): JsonResponse
+    {
+        $rentalRequests = RentalRequest::with([
+            'user:id,name,email',
+            'motor',
+        ])->latest()->get();
+
+        return response()->json([
+            'message' => 'Seluruh pengajuan sewa berhasil diambil.',
+            'data' => $rentalRequests,
+        ], 200);
+    }
+
+    // Admin menyetujui pengajuan
+    public function approve(RentalRequest $rentalRequest): JsonResponse
+    {
+        $updatedRequest = DB::transaction(function () use ($rentalRequest) {
+            $rentalRequest = RentalRequest::whereKey($rentalRequest->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($rentalRequest->status !== 'pending') {
+                throw ValidationException::withMessages([
+                    'status' => ['Hanya pengajuan pending yang dapat disetujui.'],
+                ]);
+            }
+
+            $motor = Motor::whereKey($rentalRequest->motor_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($motor->status !== 'available') {
+                throw ValidationException::withMessages([
+                    'motor_id' => ['Motor sudah tidak tersedia.'],
+                ]);
+            }
+
+            $motor->update([
+                'status' => 'rented',
+            ]);
+
+            $rentalRequest->update([
+                'status' => 'approved',
+            ]);
+
+            return $rentalRequest;
+        });
+
+        return response()->json([
+            'message' => 'Pengajuan sewa berhasil disetujui.',
+            'data' => $updatedRequest->load(['user:id,name,email', 'motor']),
+        ], 200);
+    }
+
+    // Admin menolak pengajuan
+    public function reject(RentalRequest $rentalRequest): JsonResponse
+    {
+        $updatedRequest = DB::transaction(function () use ($rentalRequest) {
+            $rentalRequest = RentalRequest::whereKey($rentalRequest->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($rentalRequest->status !== 'pending') {
+                throw ValidationException::withMessages([
+                    'status' => ['Hanya pengajuan pending yang dapat ditolak.'],
+                ]);
+            }
+
+            $rentalRequest->update([
+                'status' => 'rejected',
+            ]);
+
+            return $rentalRequest;
+        });
+
+        return response()->json([
+            'message' => 'Pengajuan sewa berhasil ditolak.',
+            'data' => $updatedRequest->load(['user:id,name,email', 'motor']),
+        ], 200);
     }
 }
