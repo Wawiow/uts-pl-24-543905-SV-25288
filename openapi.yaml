@@ -1,0 +1,236 @@
+openapi: 3.0.3
+info:
+  title: Rental Motor API - Pengajuan Sewa
+  version: 1.1.0
+  description: API pengajuan sewa motor dengan hak akses admin dan user.
+
+servers:
+  - url: http://localhost:8000/api
+
+paths:
+  /rental-requests:
+    get:
+      summary: Melihat pengajuan milik user yang login
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Daftar pengajuan berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestListResponse"
+        "401":
+          description: Pengguna belum login.
+
+    post:
+      summary: Membuat pengajuan sewa motor
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - motor_id
+                - start_date
+                - end_date
+              properties:
+                motor_id:
+                  type: integer
+                  example: 1
+                start_date:
+                  type: string
+                  format: date
+                  example: "2026-12-25"
+                end_date:
+                  type: string
+                  format: date
+                  example: "2026-12-27"
+      responses:
+        "201":
+          description: Pengajuan berhasil dibuat.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestResponse"
+        "401":
+          description: Pengguna belum login.
+        "422":
+          description: Validasi gagal, motor tidak tersedia, atau batas pengajuan pending tercapai.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+
+  /admin/rental-requests:
+    get:
+      summary: Melihat seluruh pengajuan sewa
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Seluruh pengajuan berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestListResponse"
+        "401":
+          description: Pengguna belum login.
+        "403":
+          description: Akses hanya untuk admin.
+
+  /admin/rental-requests/{rentalRequest}/approve:
+    patch:
+      summary: Menyetujui pengajuan sewa
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: rentalRequest
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Pengajuan disetujui dan motor berubah menjadi rented.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestResponse"
+        "401":
+          description: Pengguna belum login.
+        "403":
+          description: Akses hanya untuk admin.
+        "404":
+          description: Pengajuan tidak ditemukan.
+        "422":
+          description: Pengajuan bukan pending atau motor tidak tersedia.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+
+  /admin/rental-requests/{rentalRequest}/reject:
+    patch:
+      summary: Menolak pengajuan sewa
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: rentalRequest
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Pengajuan berhasil ditolak dan status motor tidak berubah.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestResponse"
+        "401":
+          description: Pengguna belum login.
+        "403":
+          description: Akses hanya untuk admin.
+        "404":
+          description: Pengajuan tidak ditemukan.
+        "422":
+          description: Pengajuan bukan pending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Sanctum Token
+
+  schemas:
+    RentalRequest:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        user_id:
+          type: integer
+          example: 1
+        motor_id:
+          type: integer
+          example: 1
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        status:
+          type: string
+          enum:
+            - pending
+            - approved
+            - rejected
+          example: pending
+        motor:
+          type: object
+          description: Informasi motor yang diajukan.
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            brand:
+              type: string
+            plate_number:
+              type: string
+            status:
+              type: string
+              enum:
+                - available
+                - rented
+        user:
+          type: object
+          description: Informasi pemilik pengajuan, tersedia pada respons admin.
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            email:
+              type: string
+
+    RequestResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/RentalRequest"
+
+    RequestListResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/RentalRequest"
+
+    ValidationError:
+      type: object
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
