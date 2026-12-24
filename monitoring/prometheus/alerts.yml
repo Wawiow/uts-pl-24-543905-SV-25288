@@ -1,0 +1,11 @@
+groups:
+  - name: service-health
+    rules:
+      - alert: BackendServiceDown
+        expr: up{job="laravel-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Laravel Backend is DOWN"
+          description: "Immediately check the Laravel backend container and inspect its Docker logs."

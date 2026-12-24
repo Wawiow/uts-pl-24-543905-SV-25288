@@ -59,3 +59,38 @@ Route::get('/health', function () {
         'checks' => $checks,
     ], $healthy ? 200 : 503);
 });
+
+
+Route::get('/metrics', function () {
+    $methods = [
+        'GET',
+        'POST',
+        'PUT',
+        'PATCH',
+        'DELETE',
+        'OPTIONS',
+        'HEAD',
+    ];
+
+    $output = [
+        '# HELP laravel_http_requests_total Total HTTP requests received by Laravel.',
+        '# TYPE laravel_http_requests_total counter',
+    ];
+
+    foreach ($methods as $method) {
+        $key = 'prometheus_http_requests_' . strtolower($method);
+        $count = Cache::get($key, 0);
+
+        $output[] = sprintf(
+            'laravel_http_requests_total{method="%s"} %d',
+            $method,
+            $count
+        );
+    }
+
+    return response(
+        implode("\n", $output) . "\n",
+        200,
+        ['Content-Type' => 'text/plain; version=0.0.4; charset=utf-8']
+    );
+});
