@@ -1,7 +1,6 @@
-FROM php:8.4-apache-bookworm
+FROM php:8.4.20-apache-bookworm
 
-# Install ekstensi PHP yang dibutuhkan Laravel dan MySQL
-RUN apt-get update && apt-get install -y git unzip libzip-dev libonig-dev \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     unzip \
     curl \
@@ -12,13 +11,10 @@ RUN apt-get update && apt-get install -y git unzip libzip-dev libonig-dev \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Composer versi tertentu
 COPY --from=composer:2.8.11 /usr/bin/composer /usr/bin/composer
 
-# Atur direktori kerja Laravel
 WORKDIR /var/www/html
 
-# Salin file dependency terlebih dahulu untuk membantu caching
 COPY composer.json composer.lock ./
 
 RUN composer install \
@@ -28,19 +24,26 @@ RUN composer install \
     --no-scripts \
     --no-autoloader
 
-# Salin seluruh source code backend
-COPY . .
+COPY --chown=www-data:www-data . .
 
-# Buat autoloader dan jalankan package discovery Laravel
 RUN composer dump-autoload --optimize \
-    && chown -R www-data:www-data storage bootstrap/cache
+    && mkdir -p /var/run/apache2 /var/lock/apache2 /var/log/apache2 \
+    && chown -R www-data:www-data storage bootstrap/cache \
+    && chown -R www-data:www-data /var/run/apache2 /var/lock/apache2 /var/log/apache2 \
+    && sed -ri \
+       -e 's!/var/www/html!/var/www/html/public!g' \
+       /etc/apache2/sites-available/000-default.conf \
+       /etc/apache2/apache2.conf \
+    && sed -i 's/Listen 80/Listen 8080/' /etc/apache2/ports.conf \
+    && sed -i 's/<VirtualHost \*:80>/<VirtualHost *:8080>/' /etc/apache2/sites-available/000-default.conf
 
-# Arahkan Apache ke folder public Laravel
-ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
+ENV APACHE_RUN_DIR=/var/run/apache2 \
+    APACHE_PID_FILE=/var/run/apache2/apache2.pid \
+    APACHE_LOCK_DIR=/var/lock/apache2 \
+    APACHE_LOG_DIR=/var/log/apache2
 
-RUN sed -ri \
-    -e 's!/var/www/html!/var/www/html/public!g' \
-    /etc/apache2/sites-available/000-default.conf \
-    /etc/apache2/apache2.conf
+EXPOSE 8080
 
-EXPOSE 80
+USER www-data
+
+CMD ["apache2-foreground"]
