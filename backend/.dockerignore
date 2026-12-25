@@ -1,8 +1,8 @@
+.git
 .env
 .env.*
-!.env.example
-vendor/
-node_modules/
-.git/
-.phpunit.cache/
-storage/logs/*
+node_modules
+tests
+.phpunit.cache
+.phpunit.result.cache
+*.log
